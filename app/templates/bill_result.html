@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Bill #{{ purchase.id }} — Billing System{% endblock %}
+
+{% block content %}
+<div class="flex-center justify-between" style="margin-bottom:2rem;">
+    <div class="page-title" style="margin-bottom:0;">// BILL #{{ purchase.id }}</div>
+    <div class="flex gap-1">
+        <a href="/" class="btn btn-ghost btn-sm">← New Bill</a>
+        <button class="btn btn-ghost btn-sm" onclick="window.print()">⎙ Print</button>
+    </div>
+</div>
+
+<!-- Customer -->
+<div class="card">
+    <div class="card-title">Customer</div>
+    <div class="flex-center gap-2">
+        <span class="badge badge-blue">EMAIL</span>
+        <span class="text-mono">{{ purchase.customer_email }}</span>
+    </div>
+    <div class="mt-1 text-muted text-sm text-mono">
+        {{ purchase.created_at.strftime('%d %b %Y, %H:%M:%S') }} UTC
+    </div>
+</div>
+
+<!-- Line items -->
+<div class="card">
+    <div class="card-title">Bill Items</div>
+    <div class="tbl-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Product ID</th>
+                    <th>Name</th>
+                    <th>Unit Price</th>
+                    <th>Qty</th>
+                    <th>Purchase Price</th>
+                    <th>Tax %</th>
+                    <th>Tax Amount</th>
+                    <th class="text-right">Total (incl. tax)</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for item in purchase.items %}
+            <tr>
+                <td>{{ item.product_id }}</td>
+                <td>{{ item.product_name }}</td>
+                <td>{{ "%.2f"|format(item.unit_price) }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>{{ "%.2f"|format(item.purchase_price) }}</td>
+                <td>{{ item.tax_percentage }}%</td>
+                <td>{{ "%.2f"|format(item.tax_for_item) }}</td>
+                <td class="text-right">{{ "%.2f"|format(item.total_price_for_item) }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Summary -->
+<div class="card">
+    <div class="card-title">Summary</div>
+    <div class="summary-grid">
+        <span class="label">Total price without tax</span>
+        <span class="value">{{ "%.2f"|format(purchase.total_price_without_tax) }}</span>
+
+        <span class="label">Total tax payable</span>
+        <span class="value">{{ "%.2f"|format(purchase.total_tax) }}</span>
+
+        <span class="label">Net price of purchased items</span>
+        <span class="value">{{ "%.2f"|format(purchase.net_price) }}</span>
+
+        <span class="label">Rounded down value</span>
+        <span class="value">{{ "%.2f"|format(purchase.rounded_net_price) }}</span>
+
+        <span class="label">Cash paid by customer</span>
+        <span class="value">{{ "%.2f"|format(purchase.cash_paid) }}</span>
+
+        <span class="label total-row">Balance payable to customer</span>
+        <span class="value total-row text-green">{{ "%.2f"|format(purchase.balance) }}</span>
+    </div>
+</div>
+
+<!-- Balance denominations -->
+{% if purchase.balance > 0 %}
+<div class="card">
+    <div class="card-title">Balance Denomination Breakdown</div>
+    <div class="alert alert-info mb-1" style="font-size:0.8rem;">
+        Return <strong>{{ "%.2f"|format(purchase.balance) }}</strong> to customer using:
+    </div>
+
+    {% set balance_denoms = namespace(found=false) %}
+    <div class="denom-grid" style="max-width:480px;">
+        <!-- We need to load balance denominations via API since Jinja2 doesn't have it -->
+        <div id="balance-denom-container">
+            <span class="text-muted text-sm">Loading…</span>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="card">
+    <div class="alert alert-success" style="margin-bottom:0;">
+        ✓ Exact amount paid — no change required.
+    </div>
+</div>
+{% endif %}
+
+<!-- Invoice note -->
+<div class="alert alert-info mt-2">
+    ✉ Invoice has been dispatched to <strong>{{ purchase.customer_email }}</strong> in the background.
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Load balance denominations via API
+    async function loadDenominations() {
+        const container = document.getElementById('balance-denom-container');
+        if (!container) return;
+        try {
+            const res = await fetch('/api/v1/billing/purchases/{{ purchase.id }}');
+            const data = await res.json();
+            // The balance denoms are not stored — recalculate by re-fetching from the
+            // bill result, which embeds it. We store it in the page via a data tag instead.
+            container.innerHTML = ''; // cleared by inline script below
+        } catch(_) {}
+    }
+</script>
+
+<!-- Embed balance denominations directly from server context -->
+<script>
+    (function() {
+        const container = document.getElementById('balance-denom-container');
+        if (!container) return;
+
+        // We embed the balance denoms directly via an API call
+        fetch('/api/v1/billing/purchases/{{ purchase.id }}')
+            .then(r => r.json())
+            .then(data => {
+                // Purchase detail does not return denoms — call the generate result from session
+                // Instead we embed it directly in the page on load using a hidden data element
+            });
+
+        // Read from embedded data attribute set below
+        const raw = document.getElementById('balance-denom-data');
+        if (!raw) return;
+        const denoms = JSON.parse(raw.textContent);
+        if (!Object.keys(denoms).length) {
+            container.innerHTML = '<span class="text-muted text-sm text-mono">No denominations available for this change amount.</span>';
+            return;
+        }
+        let html = '';
+        for (const [d, count] of Object.entries(denoms).sort((a,b) => b[0]-a[0])) {
+            if (count > 0) {
+                html += `<div class="denom-item">
+                    <span class="denom-label">${d}</span>
+                    <span class="text-mono text-green" style="font-weight:600;">× ${count}</span>
+                </div>`;
+            }
+        }
+        container.innerHTML = html || '<span class="text-muted text-sm">—</span>';
+    })();
+</script>
+
+<!-- Hidden embedded denomination data from session storage (set by billing page on redirect) -->
+<script id="balance-denom-data" type="application/json">
+{{ balance_denoms | tojson if balance_denoms is defined else '{}' }}
+</script>
+{% endblock %}

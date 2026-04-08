@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}New Bill — Billing System{% endblock %}
+
+{% block content %}
+<div class="page-title">// NEW BILL</div>
+
+<div id="flash" class="alert alert-error" style="display:none;"></div>
+
+<!-- Customer Email -->
+<div class="card">
+    <div class="card-title">Customer</div>
+    <div class="field">
+        <label>Email Address</label>
+        <input type="email" id="customer-email" placeholder="customer@example.com" autocomplete="off"/>
+    </div>
+</div>
+
+<!-- Bill Items -->
+<div class="card">
+    <div class="flex-center justify-between mb-1">
+        <div class="card-title" style="margin-bottom:0">Bill Items</div>
+        <button class="btn btn-ghost btn-sm" onclick="addBillRow()">+ Add Item</button>
+    </div>
+
+    <div style="margin-bottom:0.5rem; margin-top:1rem;">
+        <div style="display:grid; grid-template-columns:1fr 1fr auto; gap:0.75rem; padding:0 0 0.4rem;">
+            <span class="text-muted text-sm" style="font-family:var(--mono); font-size:0.72rem; letter-spacing:0.08em; text-transform:uppercase;">Product ID</span>
+            <span class="text-muted text-sm" style="font-family:var(--mono); font-size:0.72rem; letter-spacing:0.08em; text-transform:uppercase;">Quantity</span>
+            <span style="width:60px;"></span>
+        </div>
+    </div>
+
+    <div id="bill-items"></div>
+
+    <button class="btn btn-ghost btn-sm mt-1" onclick="addBillRow()" id="add-btn">
+        + Add New
+    </button>
+
+    <!-- Quick product reference -->
+    <details class="mt-2" style="cursor:pointer;">
+        <summary class="text-muted text-sm" style="font-size:0.78rem; font-family:var(--mono); user-select:none;">
+            ▸ Available products reference
+        </summary>
+        <div class="tbl-wrap mt-1">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th><th>Name</th><th>Price</th><th>Tax %</th><th>Stock</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for p in products %}
+                <tr>
+                    <td>{{ p.id }}</td>
+                    <td>{{ p.name }}</td>
+                    <td>{{ "%.2f"|format(p.price) }}</td>
+                    <td>{{ p.tax_percentage }}%</td>
+                    <td>{% if p.available_stocks > 0 %}<span class="badge badge-green">{{ p.available_stocks }}</span>{% else %}<span class="badge" style="background:rgba(247,111,111,0.15);color:var(--danger);">0</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </details>
+</div>
+
+<hr class="separator"/>
+
+<!-- Denominations -->
+<div class="card">
+    <div class="card-title">Denominations Available in Shop</div>
+    <div class="denom-grid" id="denom-grid">
+        {% for d in denominations %}
+        <div class="denom-item">
+            <span class="denom-label">{{ d }}</span>
+            <input type="number" min="0" value="0" id="denom-{{ d }}" placeholder="0" data-denom="{{ d }}"/>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Cash Paid -->
+<div class="card">
+    <div class="card-title">Payment</div>
+    <div class="field" style="max-width:280px;">
+        <label>Cash Paid by Customer</label>
+        <input type="number" id="cash-paid" placeholder="0.00" min="0" step="0.01"/>
+    </div>
+</div>
+
+<!-- Actions -->
+<div class="flex gap-2 justify-end mt-2">
+    <button class="btn btn-ghost" onclick="resetForm()">Cancel</button>
+    <button class="btn btn-success" id="generate-btn" onclick="generateBill()">
+        Generate Bill
+    </button>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let rowCount = 0;
+
+    function addBillRow() {
+        rowCount++;
+        const container = document.getElementById('bill-items');
+        const row = document.createElement('div');
+        row.className = 'bill-row';
+        row.id = `row-${rowCount}`;
+        row.innerHTML = `
+            <div>
+                <input type="number" placeholder="Product ID" min="1" class="prod-id" data-row="${rowCount}"/>
+            </div>
+            <div>
+                <input type="number" placeholder="Qty" min="1" class="prod-qty" data-row="${rowCount}"/>
+            </div>
+            <button class="remove-row-btn" onclick="removeRow(${rowCount})" title="Remove">✕</button>
+        `;
+        container.appendChild(row);
+    }
+
+    function removeRow(id) {
+        const el = document.getElementById(`row-${id}`);
+        if (el) el.remove();
+    }
+
+    function resetForm() {
+        document.getElementById('customer-email').value = '';
+        document.getElementById('bill-items').innerHTML = '';
+        document.getElementById('cash-paid').value = '';
+        document.querySelectorAll('[data-denom]').forEach(i => i.value = 0);
+        rowCount = 0;
+        document.getElementById('flash').style.display = 'none';
+    }
+
+    async function generateBill() {
+        const email = document.getElementById('customer-email').value.trim();
+        if (!email) { showFlash('Customer email is required.'); return; }
+
+        const rows = document.querySelectorAll('.bill-row');
+        if (rows.length === 0) { showFlash('Add at least one product.'); return; }
+
+        const items = [];
+        let valid = true;
+        rows.forEach(row => {
+            const pid = row.querySelector('.prod-id').value;
+            const qty = row.querySelector('.prod-qty').value;
+            if (!pid || !qty || parseInt(qty) < 1) { valid = false; return; }
+            items.push({ product_id: parseInt(pid), quantity: parseInt(qty) });
+        });
+        if (!valid) { showFlash('All bill rows must have a valid Product ID and Quantity.'); return; }
+
+        // Build denominations
+        const denomFields = document.querySelectorAll('[data-denom]');
+        const denomMap = {};
+        denomFields.forEach(f => { denomMap[f.dataset.denom] = parseInt(f.value) || 0; });
+
+        const cashPaid = parseFloat(document.getElementById('cash-paid').value) || 0;
+
+        const payload = {
+            customer_email: email,
+            items,
+            denominations: {
+                d500: denomMap['500'] || 0,
+                d100: denomMap['100'] || 0,
+                d50:  denomMap['50']  || 0,
+                d20:  denomMap['20']  || 0,
+                d10:  denomMap['10']  || 0,
+                d5:   denomMap['5']   || 0,
+                d2:   denomMap['2']   || 0,
+                d1:   denomMap['1']   || 0,
+            },
+            cash_paid: cashPaid,
+        };
+
+        const btn = document.getElementById('generate-btn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span> Processing…';
+
+        try {
+            const res = await fetch('/api/v1/billing/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                const msg = data.detail || 'An error occurred.';
+                showFlash(typeof msg === 'string' ? msg : JSON.stringify(msg));
+                return;
+            }
+            // Navigate to bill result page
+            window.location.href = `/bill/${data.purchase_id}`;
+        } catch (err) {
+            showFlash('Network error. Please try again.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = 'Generate Bill';
+        }
+    }
+
+    // Start with one row
+    addBillRow();
+</script>
+{% endblock %}

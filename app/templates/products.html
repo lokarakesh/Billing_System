@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Products — Billing System{% endblock %}
+
+{% block content %}
+<div class="flex-center justify-between" style="margin-bottom:2rem;">
+    <div class="page-title" style="margin-bottom:0;">// PRODUCTS</div>
+    <button class="btn btn-primary btn-sm" onclick="toggleAddForm()">+ Add Product</button>
+</div>
+
+<div id="flash" class="alert alert-error" style="display:none;"></div>
+<div id="flash-success" class="alert alert-success" style="display:none;"></div>
+
+<!-- Add product form -->
+<div id="add-form" class="card" style="display:none;">
+    <div class="card-title">New Product</div>
+    <div class="field-row col2">
+        <div class="field">
+            <label>Name</label>
+            <input type="text" id="new-name" placeholder="Product name"/>
+        </div>
+        <div class="field">
+            <label>Available Stock</label>
+            <input type="number" id="new-stock" min="0" placeholder="0"/>
+        </div>
+    </div>
+    <div class="field-row col2">
+        <div class="field">
+            <label>Unit Price</label>
+            <input type="number" id="new-price" min="0.01" step="0.01" placeholder="0.00"/>
+        </div>
+        <div class="field">
+            <label>Tax Percentage (%)</label>
+            <input type="number" id="new-tax" min="0" step="0.1" placeholder="0.0"/>
+        </div>
+    </div>
+    <div class="flex gap-2 justify-end mt-1">
+        <button class="btn btn-ghost btn-sm" onclick="toggleAddForm()">Cancel</button>
+        <button class="btn btn-success btn-sm" onclick="createProduct()">Save Product</button>
+    </div>
+</div>
+
+<!-- Products table -->
+<div class="card">
+    <div class="card-title">All Products</div>
+    <div class="tbl-wrap">
+        <table id="products-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Price</th>
+                    <th>Tax %</th>
+                    <th>Stock</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="products-tbody">
+            {% for p in products %}
+            <tr id="prod-row-{{ p.id }}">
+                <td><span class="badge badge-blue">{{ p.id }}</span></td>
+                <td class="text-mono" id="name-{{ p.id }}">{{ p.name }}</td>
+                <td class="text-mono" id="price-{{ p.id }}">{{ "%.2f"|format(p.price) }}</td>
+                <td class="text-mono" id="tax-{{ p.id }}">{{ p.tax_percentage }}%</td>
+                <td id="stock-{{ p.id }}">
+                    {% if p.available_stocks > 0 %}
+                    <span class="badge badge-green">{{ p.available_stocks }}</span>
+                    {% else %}
+                    <span class="badge" style="background:rgba(247,111,111,0.15);color:var(--danger);">0</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <div class="flex gap-1">
+                        <button class="btn btn-ghost btn-sm" onclick="editProduct('{{ p.id }}', '{{ p.name }}', '{{ p.price }}', '{{ p.tax_percentage }}', '{{ p.available_stocks }}')">Edit</button>
+                        <button class="btn btn-danger btn-sm" onclick="deleteProduct('{{ p.id }}')">Del</button>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Edit modal -->
+<div id="edit-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:100; display:none; align-items:center; justify-content:center;">
+    <div class="card" style="width:460px; max-width:95vw;">
+        <div class="card-title">Edit Product <span id="edit-id-label" class="text-accent"></span></div>
+        <input type="hidden" id="edit-id"/>
+        <div class="field-row col2">
+            <div class="field">
+                <label>Name</label>
+                <input type="text" id="edit-name"/>
+            </div>
+            <div class="field">
+                <label>Stock</label>
+                <input type="number" id="edit-stock" min="0"/>
+            </div>
+        </div>
+        <div class="field-row col2">
+            <div class="field">
+                <label>Price</label>
+                <input type="number" id="edit-price" min="0.01" step="0.01"/>
+            </div>
+            <div class="field">
+                <label>Tax %</label>
+                <input type="number" id="edit-tax" min="0" step="0.1"/>
+            </div>
+        </div>
+        <div class="flex gap-2 justify-end mt-1">
+            <button class="btn btn-ghost btn-sm" onclick="closeEdit()">Cancel</button>
+            <button class="btn btn-primary btn-sm" onclick="saveEdit()">Save Changes</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function toggleAddForm() {
+        const f = document.getElementById('add-form');
+        f.style.display = f.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function flashMsg(msg, type='error') {
+        const el = document.getElementById(type === 'error' ? 'flash' : 'flash-success');
+        el.textContent = msg;
+        el.style.display = 'block';
+        if (type !== 'error') setTimeout(() => el.style.display = 'none', 3000);
+    }
+
+    async function createProduct() {
+        const payload = {
+            name: document.getElementById('new-name').value.trim(),
+            available_stocks: parseInt(document.getElementById('new-stock').value) || 0,
+            price: parseFloat(document.getElementById('new-price').value),
+            tax_percentage: parseFloat(document.getElementById('new-tax').value) || 0,
+        };
+        if (!payload.name || !payload.price) { flashMsg('Name and Price are required.'); return; }
+
+        const res = await fetch('/api/v1/products/', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+        const data = await res.json();
+        if (!res.ok) { flashMsg(data.detail || 'Error creating product.'); return; }
+        flashMsg('Product created.', 'success');
+        setTimeout(() => location.reload(), 800);
+    }
+
+    function editProduct(id, name, price, tax, stock) {
+        document.getElementById('edit-id').value = id;
+        document.getElementById('edit-id-label').textContent = `#${id}`;
+        document.getElementById('edit-name').value = name;
+        document.getElementById('edit-price').value = price;
+        document.getElementById('edit-tax').value = tax;
+        document.getElementById('edit-stock').value = stock;
+        const modal = document.getElementById('edit-modal');
+        modal.style.display = 'flex';
+    }
+
+    function closeEdit() {
+        document.getElementById('edit-modal').style.display = 'none';
+    }
+
+    async function saveEdit() {
+        const id = document.getElementById('edit-id').value;
+        const payload = {
+            name: document.getElementById('edit-name').value.trim(),
+            available_stocks: parseInt(document.getElementById('edit-stock').value) || 0,
+            price: parseFloat(document.getElementById('edit-price').value),
+            tax_percentage: parseFloat(document.getElementById('edit-tax').value) || 0,
+        };
+        const res = await fetch(`/api/v1/products/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+        const data = await res.json();
+        if (!res.ok) { flashMsg(data.detail || 'Error saving.'); return; }
+        closeEdit();
+        flashMsg('Product updated.', 'success');
+        setTimeout(() => location.reload(), 800);
+    }
+
+    async function deleteProduct(id) {
+        if (!confirm(`Delete product #${id}? This cannot be undone.`)) return;
+        const res = await fetch(`/api/v1/products/${id}`, { method:'DELETE' });
+        if (!res.ok && res.status !== 204) {
+            const d = await res.json();
+            flashMsg(d.detail || 'Error deleting.');
+            return;
+        }
+        const row = document.getElementById(`prod-row-${id}`);
+        if (row) row.remove();
+        flashMsg('Product deleted.', 'success');
+    }
+
+    // Close modal on backdrop click
+    document.getElementById('edit-modal').addEventListener('click', function(e) {
+        if (e.target === this) closeEdit();
+    });
+</script>
+{% endblock %}

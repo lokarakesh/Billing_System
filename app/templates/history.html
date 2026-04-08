@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Purchase History — Billing System{% endblock %}
+
+{% block content %}
+<div class="page-title">// PURCHASE HISTORY</div>
+
+<!-- Search form -->
+<div class="card">
+    <div class="card-title">Search by Customer Email</div>
+    <div class="flex gap-2" style="align-items:flex-end;">
+        <div class="field" style="flex:1; margin-bottom:0;">
+            <label>Customer Email</label>
+            <input type="email" id="search-email" value="{{ email }}" placeholder="customer@example.com"/>
+        </div>
+        <button class="btn btn-primary" onclick="searchHistory()">Search</button>
+    </div>
+</div>
+
+{% if email %}
+<!-- Results -->
+<div class="card">
+    <div class="flex-center justify-between mb-1">
+        <div class="card-title" style="margin-bottom:0;">
+            Results for <span class="text-accent">{{ email }}</span>
+        </div>
+        <span class="badge badge-blue">{{ purchases|length }} record(s)</span>
+    </div>
+
+    {% if purchases %}
+    <div class="tbl-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Purchase ID</th>
+                    <th>Date</th>
+                    <th>Net Price</th>
+                    <th>Cash Paid</th>
+                    <th>Balance</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for p in purchases %}
+            <tr style="cursor:pointer;" onclick="loadDetail('{{ p.id }}')">
+                <td><span class="badge badge-blue">#{{ p.id }}</span></td>
+                <td>{{ p.created_at.strftime('%d %b %Y, %H:%M') }}</td>
+                <td class="text-mono">{{ "%.2f"|format(p.rounded_net_price) }}</td>
+                <td class="text-mono">{{ "%.2f"|format(p.cash_paid) }}</td>
+                <td class="text-mono text-green">{{ "%.2f"|format(p.balance) }}</td>
+                <td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); loadDetail('{{ p.id }}')">View ↗</button></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="alert alert-info" style="margin-bottom:0;">No purchases found for this email address.</div>
+    {% endif %}
+</div>
+
+<!-- Detail panel -->
+<div id="detail-panel" style="display:none;">
+    <div class="card">
+        <div class="flex-center justify-between mb-1">
+            <div class="card-title" style="margin-bottom:0;" id="detail-title">Purchase Detail</div>
+            <button class="btn btn-ghost btn-sm" onclick="document.getElementById('detail-panel').style.display='none'">✕ Close</button>
+        </div>
+        <div id="detail-content">
+            <span class="text-muted text-sm">Loading…</span>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function searchHistory() {
+        const email = document.getElementById('search-email').value.trim();
+        if (!email) return;
+        window.location.href = `/history?email=${encodeURIComponent(email)}`;
+    }
+
+    document.getElementById('search-email').addEventListener('keydown', e => {
+        if (e.key === 'Enter') searchHistory();
+    });
+
+    async function loadDetail(purchaseId) {
+        const panel = document.getElementById('detail-panel');
+        const content = document.getElementById('detail-content');
+        const title = document.getElementById('detail-title');
+        panel.style.display = 'block';
+        content.innerHTML = '<span class="text-muted text-sm text-mono">Loading…</span>';
+        title.textContent = `Purchase #${purchaseId}`;
+        panel.scrollIntoView({ behavior: 'smooth' });
+
+        try {
+            const res = await fetch(`/api/v1/billing/purchases/${purchaseId}`);
+            const d = await res.json();
+            if (!res.ok) { content.innerHTML = `<div class="alert alert-error">${d.detail}</div>`; return; }
+
+            let rows = d.items.map(i => `
+                <tr>
+                    <td>${i.product_id}</td>
+                    <td>${i.product_name}</td>
+                    <td>${i.unit_price.toFixed(2)}</td>
+                    <td>${i.quantity}</td>
+                    <td>${i.purchase_price.toFixed(2)}</td>
+                    <td>${i.tax_percentage}%</td>
+                    <td>${i.tax_for_item.toFixed(2)}</td>
+                    <td class="text-right">${i.total_price_for_item.toFixed(2)}</td>
+                </tr>`).join('');
+
+            content.innerHTML = `
+                <div class="tbl-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Prod ID</th><th>Name</th><th>Unit Price</th>
+                                <th>Qty</th><th>Purchase Price</th><th>Tax %</th>
+                                <th>Tax Amt</th><th class="text-right">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+                <div class="summary-grid mt-2">
+                    <span class="label">Sub-total (excl. tax)</span>
+                    <span class="value">${d.total_price_without_tax.toFixed(2)}</span>
+                    <span class="label">Total tax</span>
+                    <span class="value">${d.total_tax.toFixed(2)}</span>
+                    <span class="label">Net price</span>
+                    <span class="value">${d.net_price.toFixed(2)}</span>
+                    <span class="label">Rounded net price</span>
+                    <span class="value">${d.rounded_net_price.toFixed(2)}</span>
+                    <span class="label">Cash paid</span>
+                    <span class="value">${d.cash_paid.toFixed(2)}</span>
+                    <span class="label total-row">Balance</span>
+                    <span class="value total-row">${d.balance.toFixed(2)}</span>
+                </div>
+                <div class="mt-2">
+                    <a href="/bill/${purchaseId}" class="btn btn-ghost btn-sm">Open full bill ↗</a>
+                </div>
+            `;
+        } catch(e) {
+            content.innerHTML = '<div class="alert alert-error">Failed to load detail.</div>';
+        }
+    }
+</script>
+{% endblock %}
