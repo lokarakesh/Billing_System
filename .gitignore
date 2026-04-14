@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.env
+
+# Pytest
+.pytest_cache/
+
+# IDE/editor settings
+.vscode/
+
+# Byte-compiled / optimized / DLL files
+*.so
+*.pyd
+
+# Distribution / packaging
+.build/
+build/
+dist/
+*.egg-info/
+
+# Logs and local files
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
